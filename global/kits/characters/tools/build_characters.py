@@ -123,6 +123,29 @@ def wanted_part(name, sex, cfg):
     return True
 
 
+def load_custom(cfg, arm, sex):
+    """Your own parts (config customParts: folders of .blend files, from a gear script using gearlib.py): every mesh
+    object named for this sex (or for none) joins the body on its armature, weights and all."""
+    other = 'Female' if sex == 'Male' else 'Male'
+    n = 0
+    for folder in cfg.get('customParts', []):
+        for path in sorted(glob.glob(os.path.join(ROOT, folder, '*.blend'))):
+            with bpy.data.libraries.load(path) as (src, dst):
+                dst.objects = [o for o in src.objects if o.startswith('Cus_') and f'_{other}_' not in o]
+            for o in dst.objects:
+                if o is None or o.type != 'MESH':
+                    continue
+                bpy.context.scene.collection.objects.link(o)
+                pinv = o.matrix_parent_inverse.copy()      # made against an identical armature: keep its placing
+                o.parent = arm
+                o.matrix_parent_inverse = pinv
+                mod = next((m for m in o.modifiers if m.type == 'ARMATURE'), None) or o.modifiers.new('Armature', 'ARMATURE')
+                mod.object = arm
+                n += 1
+    if n:
+        log('  custom parts', n)
+
+
 def measure_height(arm, sex):
     probe = [bpy.data.objects[n] for n in (f'Chr_Head_{sex}_00', f'Chr_LegLeft_{sex}_00') if n in bpy.data.objects]
     zs = [(o.matrix_world @ Vector(c)).z for o in probe for c in o.bound_box]
@@ -278,6 +301,7 @@ def build_body(cfg, bid, body, do_clips):
         arm.animation_data.action = None
     for a in list(bpy.data.actions):                 # the pack's own take: not a clip
         bpy.data.actions.remove(a)
+    load_custom(cfg, arm, sex)
     for o in list(bpy.data.objects):
         if o.type == 'MESH' and not wanted_part(o.name, sex, cfg):
             bpy.data.objects.remove(o, do_unlink=True)

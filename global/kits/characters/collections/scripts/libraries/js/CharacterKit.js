@@ -34,6 +34,8 @@ class CharacterKit {
         shield: { block: 'blockShield', bash: 'attackShield' }
     };
 
+    static RELAXED = ['idle', 'idleBreak', 'walk', 'run', 'walkBack', 'strafeLeft', 'strafeRight', 'turnLeft', 'turnRight', 'loot'];
+
     constructor({ config, items = {}, basePath = '' } = {}) {
         if (!config) throw new Error('[CharacterKit] needs configs/characters.json');
         this.config = config;
@@ -347,7 +349,9 @@ class Character {
             obj.matrixAutoUpdate = false;
             const hand = this.bone(sdef.held);
             if (!hand) continue;
-            obj.matrix.copy(this._holdMatrix(sdef.held, hand, it));
+            entry.fight = this._holdMatrix(sdef.held, hand, it);
+            entry.relaxed = it.hold?.relaxedMode ? this._holdMatrix(sdef.held, hand, it, it.hold.relaxedMode) : null;
+            obj.matrix.copy(this._relaxed() && entry.relaxed ? entry.relaxed : entry.fight);
             hand.add(obj);
             entry.obj = obj;
         }
@@ -360,7 +364,7 @@ class Character {
     }
 
     /** The item's matrix under the hand bone (HoldFrame), measured on the body's rest pose (once per body and hand). */
-    _holdMatrix(handName, hand, it) {
+    _holdMatrix(handName, hand, it, mode = it.hold?.mode) {
         const HF = GUTS.HoldFrame, body = this.body;
         let h = body.hands.get(handName);
         if (!h) {
@@ -377,7 +381,7 @@ class Character {
         const k = body.scale / h.boneScale;                     // item units (pack metres) -> the hand bone's
         const f = HF.frameFrom(it.hold || {});
         const item = HF.item(f, kind, HF.halfFist(h.frame) / k);
-        return HF.matrix(HF.place(h.frame, item, kind, k), k);
+        return HF.matrix(HF.place(h.frame, item, kind, k, { mode }), k);
     }
 
     // ==================== CHANGES ====================
@@ -430,7 +434,19 @@ class Character {
         if (this.current && this.current.action !== action) { action.setEffectiveWeight(1); action.crossFadeFrom(this.current.action, fade, false); }
         action.play();
         this.current = { name, action, then: opts.then || null, onDone: opts.onDone || null };
+        this._applyHolds();
         return action;
+    }
+
+    /** Relaxed clips (config relaxedClips): held items with a hold.relaxedMode take it (a shield hanging at the side). */
+    _relaxed() {
+        const list = this.kit.config.relaxedClips || CharacterKit.RELAXED;
+        return !this.current || list.includes(this.current.name);
+    }
+
+    _applyHolds() {
+        const relaxed = this._relaxed();
+        for (const e of this._held.values()) if (e.obj && e.relaxed) e.obj.matrix.copy(relaxed ? e.relaxed : e.fight);
     }
 
     _onFinished(e) {

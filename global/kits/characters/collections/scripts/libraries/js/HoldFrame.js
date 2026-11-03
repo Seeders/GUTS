@@ -93,8 +93,8 @@ class HoldFrame {
     /**
      * The item in the hand: R (a turn) and pos, so that a model point p lies at R·(p·k) + pos in the hand bone's frame.
      */
-    static place(hand, item, kind, k) {
-        if (kind === 'shield') return HoldFrame.placeShield(hand, item, k);
+    static place(hand, item, kind, k, opts = {}) {
+        if (kind === 'shield') return HoldFrame.placeShield(hand, item, k, opts.mode);
         const basis = (x, y) => new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y));
         const face = hand.fwd.clone().multiplyScalar(HoldFrame.FACE[kind] ?? 1);
         const y = face.sub(hand.axis.clone().multiplyScalar(face.dot(hand.axis))).normalize();
@@ -103,13 +103,21 @@ class HoldFrame {
         return { R, pos };
     }
 
-    /** A shield on the forearm: its top (t) along the fist's axis, its face (s) out from the back of the hand. */
-    static placeShield(hand, item, k) {
+    /**
+     * A shield. mode 'arm' (default): strapped on the forearm, its top (t) along the fist's axis, its face (s) out from
+     * the back of the hand. 'fist': the same turn, its grip in the fist (a scutum or Gallic shield held behind its boss).
+     * 'hang': gripped in the fist with the arm hanging: its top back up the forearm. (Clips hold the hand differently
+     * relaxed and fighting, so a held shield can take a second mode for relaxed clips: CharacterKit hold.relaxedMode.)
+     */
+    static placeShield(hand, item, k, mode = 'arm') {
         const basis = (x, y) => new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y));
         const out = hand.palm.clone().negate();
-        const up = hand.axis.clone().sub(out.clone().multiplyScalar(hand.axis.dot(out))).normalize();
+        const along = mode === 'hang' ? hand.fwd.clone().negate() : hand.axis.clone();
+        const up = along.sub(out.clone().multiplyScalar(along.dot(out))).normalize();
         const R = basis(up, out).multiply(basis(item.t, item.s).transpose());
-        const anchor = hand.at.clone().addScaledVector(hand.fwd, -HoldFrame.SHIELD.back * hand.L).addScaledVector(out, HoldFrame.SHIELD.out * hand.L);
+        const anchor = mode === 'arm'
+            ? hand.at.clone().addScaledVector(hand.fwd, -HoldFrame.SHIELD.back * hand.L).addScaledVector(out, HoldFrame.SHIELD.out * hand.L)
+            : hand.at.clone().addScaledVector(out, 0.15 * hand.L);
         const pos = anchor.sub(item.grip.clone().multiplyScalar(k).applyMatrix4(R));
         return { R, pos };
     }
