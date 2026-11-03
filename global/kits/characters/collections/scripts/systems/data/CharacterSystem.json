@@ -1,0 +1,14 @@
+{
+  "filePath": "/global/kits/characters/collections/scripts/systems/js/CharacterSystem.js",
+  "fileName": "CharacterSystem",
+  "services": [
+    "getCharacterKit",
+    "createCharacter",
+    "getCharacter",
+    "removeCharacter",
+    "equipCharacter",
+    "setCharacterAppearance",
+    "playCharacterClip",
+    "setCharacterScene"
+  ]
+}

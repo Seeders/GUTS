@@ -1,0 +1,5 @@
+{
+  "title": "Characters",
+  "description": "Rigged, animated characters that wear and hold equipment: modular bodies built offline from a Synty pack (tools/build_characters.py) with Kevin Iglesias clips retargeted on, one skinned part per piece of gear, looks from slots and appearance options, skin and hair recolouring, weapons and shields held by a measured hand frame (HoldFrame), stances that pick the clip for idle, attack, block, hit and death.",
+  "requires": []
+}
