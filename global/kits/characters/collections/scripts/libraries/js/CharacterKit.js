@@ -223,6 +223,61 @@ class CharacterKit {
     }
 
     /** Which stance a set of equipment fights in (STANCES keys). */
+    // ==================== PORTRAITS ====================
+
+    /**
+     * A head-and-shoulders portrait of a character spec as a PNG data URL (cached per look). opts: { size: [w, h],
+     * background: css colour or null (transparent), zoom (1: head and shoulders), clip ('idle') }.
+     * One small offscreen renderer is shared; portraits render one at a time.
+     */
+    portrait(spec, opts = {}) {
+        const [w, h] = opts.size || [96, 120];
+        const key = JSON.stringify([spec.body, spec.appearance, spec.equipment, spec.texture, w, h, opts.zoom, opts.background]);
+        this._portraits = this._portraits || new Map();
+        if (!this._portraits.has(key)) {
+            const job = (this._portraitQueue || Promise.resolve()).then(() => this._renderPortrait(spec, w, h, opts)).catch(e => { console.warn('[CharacterKit] portrait', e); return null; });
+            this._portraitQueue = job;
+            this._portraits.set(key, job);
+        }
+        return this._portraits.get(key);
+    }
+
+    async _renderPortrait(spec, w, h, opts) {
+        if (!this._pr) {
+            const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+            renderer.outputColorSpace = THREE.SRGBColorSpace;
+            const scene = new THREE.Scene();
+            scene.add(new THREE.HemisphereLight(0xfff2de, 0x403830, 1.6));
+            const key = new THREE.DirectionalLight(0xfff0dc, 2.4); key.position.set(1.2, 2.2, 2.5); scene.add(key);
+            const rim = new THREE.DirectionalLight(0x9fb8ff, 1.2); rim.position.set(-2, 1.5, -1.5); scene.add(rim);
+            this._pr = { renderer, scene, camera: new THREE.PerspectiveCamera(24, 1, 0.05, 20) };
+        }
+        const { renderer, scene, camera } = this._pr;
+        renderer.setSize(w, h, false);
+        renderer.setClearColor(opts.background || 0x000000, opts.background ? 1 : 0);
+        camera.aspect = w / h;
+        const ch = await this.create(spec);
+        try {
+            scene.add(ch.object);
+            const clip = opts.clip || 'idle';
+            if (ch.hasClip(clip)) { ch.play(clip, { fade: 0 }); ch.mixer.update(0.4); }
+            ch.object.updateMatrixWorld(true);
+            const head = new THREE.Vector3();
+            (ch.bone('Head') || ch.object).getWorldPosition(head);
+            const z = opts.zoom || 1;
+            const target = head.clone().add(new THREE.Vector3(0, 0.1, 0));
+            camera.position.set(head.x + 0.3 / z, head.y + 0.14, head.z + 1.15 / z);
+            camera.lookAt(target.x, target.y - 0.04, target.z);
+            camera.updateProjectionMatrix();
+            await new Promise(r => setTimeout(r, 30));
+            renderer.render(scene, camera);
+            return renderer.domElement.toDataURL('image/png');
+        } finally {
+            scene.remove(ch.object);
+            ch.dispose();
+        }
+    }
+
     stanceOf(equipment = {}) {
         const main = this.item(equipment.mainHand);
         const kind = main?.hold?.kind;
