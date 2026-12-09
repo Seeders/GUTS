@@ -1051,6 +1051,11 @@ class BaseECSGame {
 
     async init(isServer = false, config) {
         this.isServer = isServer;
+        // game.input (GameInput): a game that lists the GameInput library gets one snapshot of
+        // keyboard, mouse, touch and gamepad per tick, configured by game.json "input"
+        if (!this.isServer && !this.input && typeof GUTS !== 'undefined' && GUTS.GameInput && typeof window !== 'undefined') {
+            this.input = new GUTS.GameInput(this.getCollections?.()?.configs?.game?.input || {});
+        }
         if(!this.isServer){
             document.addEventListener('keydown', (e) => {
                 this.triggerEvent('onKeyDown', e.key);
@@ -1379,6 +1384,7 @@ class BaseECSGame {
             this.time.now = this.currentTime;
             this.time.dt = deltaTime;
             this.time.tick = this.tickCount;
+            if (this.input) this.input.beginTick();
 
             this._inUpdate = true;
             // (client) a frame that takes too long is reported with where its time went: this.onHitch
@@ -1482,6 +1488,7 @@ class BaseECSGame {
         t.frameDt = frameDt;
         t.alpha = alpha;
         t.real = performance.now() / 1000;
+        if (this.input) this.input.beginFrame();
         for (let i = 0; i < this.systems.length; i++) {
             const system = this.systems[i];
             if (system.enabled && typeof system.onFrame === 'function') system.onFrame(frameDt, alpha);

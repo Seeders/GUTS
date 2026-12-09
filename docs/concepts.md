@@ -168,6 +168,50 @@ slow motion and test harnesses that step ticks also hold for your code:
 (systems get `onTabHidden`, then `onTabVisible`); without it the game keeps running on a timer,
 as an online game must.
 
+### Input
+
+List the `GameInput` library in game.json and `game.input` holds one snapshot of keyboard, mouse,
+touch and gamepad per tick, so every system sees the same answers within a tick:
+
+```js
+update() {
+    const input = this.game.input;
+    if (input.actionPressed('jump')) this.jump();        // went down since the last tick
+    const steer = input.axis('steer');                    // -1..1 from keys or stick
+    if (input.down('ShiftLeft')) this.walk();             // held now
+    for (const code of input.pressedCodes()) this.hotkey(code);
+}
+onFrame() {
+    const look = this.game.input.look();                  // mouse movement since the last frame
+    this.yaw -= look.dx * this.sens;
+}
+```
+
+Codes are `KeyboardEvent.code` names (`KeyW`, `Space`, `Digit1`), `Mouse0`/`Mouse1`/`Mouse2`, and
+gamepad buttons `PadA`, `PadB`, `PadX`, `PadY`, `PadLB`, `PadRB`, `PadLT`, `PadRT`, `PadStart`,
+`PadBack`, `PadLS`, `PadRS`, `PadUp`, `PadDown`, `PadLeft`, `PadRight`. Sticks and triggers are in
+`input.pad` (`LX`, `LY`, `RX`, `RY`, `LT`, `RT`). A tap shorter than a tick still reads `pressed`.
+Keys clear when the window loses focus, and typing in a text field is ignored.
+
+Bindings live in game.json:
+
+```json
+"input": {
+    "actions": { "jump": ["Space", "PadA", "TouchJump"] },
+    "axes": { "steer": { "neg": ["KeyA", "ArrowLeft"], "pos": ["KeyD", "ArrowRight"], "pad": "LX" } },
+    "preventDefault": ["Tab"],
+    "deadZone": 0.15,
+    "noContextMenu": true
+}
+```
+
+On-screen buttons: `input.holdButton(element, 'TouchJump')` makes a DOM element hold a code of your
+own, which actions can bind like a key (or call `input.setVirtual(code, on)` yourself). Other
+helpers: `input.pointer` (`x`, `y`, `dx`, `dy`, `wheel` per tick, `locked`), `input.touches`,
+`input.device` (last used: keyboard, mouse, touch or pad), `input.lockPointer(el)`, and
+`input.bind(actions, axes)` to rebind at runtime. `input.inject({ down, actions, axes, pointer, look })`
+replaces the devices with a test harness's inputs until `inject(null)`.
+
 ## Services
 
 Systems don't import each other. A system **provides** named functions:
@@ -235,6 +279,7 @@ game.json `initialScene` is the first scene. `game.sceneManager.loadScene('name'
 | `initialScene` | first scene |
 | `tickRate` | ticks per second |
 | `pauseWhenHidden` | stop the game while the tab is hidden, see [Time](#time) |
+| `input` | key, button and axis bindings for `game.input` (GameInput library), see [Input](#input) |
 | `maxEntities` | entity id limit |
 | `entityIdReuse` | reuse destroyed ids, see [Entities](#entities) |
 | `loadingScreen` | title, steps and labels for the loading screen (`GameLoader`) |
