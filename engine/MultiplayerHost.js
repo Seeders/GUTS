@@ -42,15 +42,28 @@ const GUTS_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 
 // ==================== STORAGE ====================
 
-/** JSON files: kind + key -> <dir>/<kind>/<key>.json; a kind without keys (world, run) -> <dir>/<kind>.json. */
+/**
+ * JSON files: kind + key -> <dir>/<kind>/<key>.json; a kind without keys (world, run) -> <dir>/<kind>.json.
+ * Kinds and keys must be 1-128 of [A-Za-z0-9_-]; anything else is never rewritten into a filename (so
+ * `a.b` cannot alias `ab`, and nothing escapes dir). Names are case-insensitive: `Bob` and `bob` are one
+ * record (stored lowercase). save throws on a bad kind or key; load and remove treat a bad key as absent.
+ */
+const STORAGE_NAME = /^[A-Za-z0-9_-]{1,128}$/;
+export function validStorageName(k) { return (typeof k === 'string' || Number.isInteger(k)) && STORAGE_NAME.test(String(k)); }
+
 export function createFileStorage(dir) {
     mkdirSync(dir, { recursive: true });
-    const safe = (k) => String(k).toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    const file = (kind, key) => key == null ? path.join(dir, `${safe(kind)}.json`) : path.join(dir, safe(kind), `${safe(key)}.json`);
+    const part = (k, what) => {
+        if (!validStorageName(k)) throw new Error(`[storage] bad ${what} ${JSON.stringify(k)}: use 1-128 of A-Z a-z 0-9 _ -`);
+        return String(k).toLowerCase();
+    };
+    const file = (kind, key) => key == null ? path.join(dir, `${part(kind, 'kind')}.json`) : path.join(dir, part(kind, 'kind'), `${part(key, 'key')}.json`);
+    const known = (key) => key == null || validStorageName(key);
     return {
         dir,
         file,
         load(kind, key = null) {
+            if (!known(key)) return null;
             const f = file(kind, key);
             if (!existsSync(f)) return null;
             try { return JSON.parse(readFileSync(f, 'utf8')); }
@@ -64,6 +77,7 @@ export function createFileStorage(dir) {
             renameSync(`${f}.tmp`, f);
         },
         remove(kind, key = null) {
+            if (!known(key)) return;
             const f = file(kind, key);
             if (existsSync(f)) unlinkSync(f);
         }

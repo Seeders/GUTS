@@ -28,7 +28,8 @@ startMultiplayerServer({
 It loads the compiled server bundle, boots one persistent room on a fixed-step loop (20 Hz),
 routes every connected client into it (`ENTER_WORLD` arrives as `${prefix}ENTER`), serves the
 project's files and the editor, stores JSON under `saves/` (`global.netStorage.load(kind, key)` /
-`save(kind, key, data)`), and saves everyone at shutdown (`onServerShutdown`).
+`save(kind, key, data)`; kinds and keys are 1-128 of `A-Z a-z 0-9 _ -`, case-insensitive, and
+save throws on anything else), and saves everyone at shutdown (`onServerShutdown`).
 
 **The systems.** List `NetWorldSystem` in server.json's systems and `NetClientSystem` in
 game.json's, or your subclasses of them (with the kit class still listed, before yours, so it is
