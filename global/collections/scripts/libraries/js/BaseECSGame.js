@@ -124,6 +124,18 @@ class BaseECSGame {
         // Fixed timestep for deterministic simulation (20 TPS = 0.05s per tick)
         this.FIXED_DELTA_TIME = 1/20;
 
+        // The game's clocks, for systems to read instead of performance.now()/Date.now():
+        //   now     simulation seconds (the tick clock: stops while paused, follows scale)
+        //   dt      seconds per tick (fixed)
+        //   tick    ticks run since the clock was last reset
+        //   scale   ticks per real second, as a multiple of the tick rate: 0.5 slow motion,
+        //           2 fast-forward, 0 frozen (the engine keeps calling onFrame()). The sim step stays dt.
+        //   frameDt real seconds since the last onFrame() (capped at 0.1)
+        //   alpha   0..1, how far real time has run from the last tick toward the next one:
+        //           draw at lerp(previous, current, alpha) for motion as smooth as the display
+        //   real    real seconds since the engine started (performance clock)
+        this.time = { now: 0, dt: this.FIXED_DELTA_TIME, tick: 0, scale: 1, frameDt: 0, alpha: 1, real: 0 };
+
         this.isServer = false;
         // Performance monitoring
         if (typeof GUTS !== 'undefined' && typeof GUTS.PerformanceMonitor !== 'undefined') {
@@ -1350,10 +1362,7 @@ class BaseECSGame {
 
             // Use tick count based timing to avoid floating-point accumulation errors
             this.tickCount++;
-            // Use deltaTime from Engine (respects tickRate config)
-            // Round to 2 decimal places to avoid floating-point precision issues
-            // (e.g., 3 * 0.05 = 0.15000000000000002 in JavaScript)
-            this.currentTime = Math.round(this.tickCount * deltaTime * 100) / 100;
+            this.currentTime = BaseECSGame.clockAt(this.tickCount, deltaTime);
 
             // Only update if a reasonable amount of time has passed
             // const timeSinceLastUpdate = this.currentTime - this.lastTime;
@@ -1367,6 +1376,9 @@ class BaseECSGame {
             // Use deltaTime from Engine (which respects tickRate config)
             this.state.deltaTime = deltaTime;
             this.deltaTime = deltaTime;
+            this.time.now = this.currentTime;
+            this.time.dt = deltaTime;
+            this.time.tick = this.tickCount;
 
             this._inUpdate = true;
             // (client) a frame that takes too long is reported with where its time went: this.onHitch
@@ -1387,7 +1399,8 @@ class BaseECSGame {
                     if (system.update) {
                         // Server: log a system whose update runs long (over SLOW_MS, default 300 ms)
                         const _t0 = this.isServer ? Date.now() : 0;
-                        await system.update();
+                        const pending = system.update();
+                        if (pending && typeof pending.then === 'function') await pending;
                         if (this.isServer && Date.now() - _t0 > (+process.env.SLOW_MS || 300)) console.log('[slow] ' + systemName + ' ' + (Date.now() - _t0) + 'ms');
                     }
 
@@ -1402,7 +1415,8 @@ class BaseECSGame {
                             this.performanceMonitor.startSystemRender(systemName);
                         }
 
-                        await system.render();
+                        const pending = system.render();
+                        if (pending && typeof pending.then === 'function') await pending;
 
                         // End render tracking
                         if (this.performanceMonitor) {
@@ -1421,7 +1435,8 @@ class BaseECSGame {
                     for (const system of this.systems) {
                         if (!system.enabled || !system.drawFrame) continue;
                         const _s0 = _times ? performance.now() : 0;
-                        await system.drawFrame();
+                        const pending = system.drawFrame();
+                        if (pending && typeof pending.then === 'function') await pending;
                         if (_times) { const d = performance.now() - _s0; if (d > 8) _times.push([system.constructor.name, Math.round(d)]); }
                     }
                 }
@@ -1444,6 +1459,33 @@ class BaseECSGame {
 
         // A system asked for a scene change during this tick; it is safe to switch now.
         await this._runPendingSceneSwitch();
+    }
+
+    /**
+     * The tick clock in seconds after `tick` ticks of `dt`. tick / hz where the tick rate is a
+     * whole number of hertz: the nearest double to the true time, so 3 ticks at 20 Hz is exactly
+     * 0.15 (what the old round-to-hundredths gave at 20 Hz) and 60 Hz steps evenly by 1/60
+     * (rounding to hundredths made them 0.01 and 0.02 by turns).
+     */
+    static clockAt(tick, dt) {
+        const hz = Math.round(1 / dt);
+        return Math.abs(hz * dt - 1) < 1e-9 ? tick / hz : tick * dt;
+    }
+
+    /**
+     * Once per displayed frame (client engine only), after the frame's ticks: each enabled
+     * system's onFrame(frameDt, alpha). Draw here for smooth motion; never change game state here
+     * (ticks decide it, frames only show it). Runs while paused and at time.scale 0.
+     */
+    runFrame(frameDt, alpha) {
+        const t = this.time;
+        t.frameDt = frameDt;
+        t.alpha = alpha;
+        t.real = performance.now() / 1000;
+        for (let i = 0; i < this.systems.length; i++) {
+            const system = this.systems[i];
+            if (system.enabled && typeof system.onFrame === 'function') system.onFrame(frameDt, alpha);
+        }
     }
 
     postUpdate() {
@@ -2718,6 +2760,8 @@ class BaseECSGame {
         this.currentTime = 0;
         this._idClockBase += this.tickCount;
         this.tickCount = 0;
+        this.time.now = 0;
+        this.time.tick = 0;
     }
 
     getComponents(){

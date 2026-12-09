@@ -131,6 +131,7 @@ A system is a class in `scripts/systems/js/` extending `GUTS.BaseSystem`. It has
 | `postSceneLoad(sceneData)` | after every system has run `onSceneLoad` |
 | `update()` | every tick (`game.state.deltaTime` seconds; `game.state.now` is the clock) |
 | `render()` | after `update` each tick, on clients only: draw, sync meshes, UI |
+| `onFrame(frameDt, alpha)` | once per displayed frame, on clients only, after that frame's ticks (see [Time](#time)) |
 | `entityDestroyed(id)` | an entity was destroyed |
 | `onSceneUnload()` | the scene is leaving |
 | any other name | `game.triggerEvent('onSomething', data)` calls `onSomething(data)` on every system that has it |
@@ -140,6 +141,32 @@ Systems run in the order they are first created, which is the order of the scene
 
 A system can be switched off with `system.enabled = false`; a scene only enables the systems
 it lists.
+
+### Time
+
+Ticks run at the fixed `tickRate`; the screen refreshes at its own rate (60, 120, 144 Hz...).
+Game rules go in `update()`, which sees whole ticks only. Drawing that should be as smooth as the
+screen goes in `onFrame(frameDt, alpha)`, which runs once per displayed frame, also while the game
+is paused or frozen. `alpha` (0..1) says how far real time has run from the last tick toward the
+next: draw moving things at `lerp(poseBeforeTick, poseAfterTick, alpha)`. `onFrame` must not change
+game state.
+
+`game.time` holds the clocks. Read it instead of `performance.now()` or `Date.now()`, so pause,
+slow motion and test harnesses that step ticks also hold for your code:
+
+| Field | Meaning |
+|---|---|
+| `now` | simulation seconds (`tick / tickRate`; same as `game.state.now`) |
+| `dt` | seconds per tick |
+| `tick` | ticks since the clock was reset |
+| `scale` | ticks per real second as a multiple of `tickRate`: `0.5` slow motion, `2` fast-forward, `0` frozen. Each tick is still `dt` long, so results stay deterministic |
+| `frameDt` | real seconds since the last `onFrame` (at most 0.1) |
+| `alpha` | see above |
+| `real` | real seconds on the performance clock |
+
+`game.json` `"pauseWhenHidden": true` stops ticks and frames while the browser tab is hidden
+(systems get `onTabHidden`, then `onTabVisible`); without it the game keeps running on a timer,
+as an online game must.
 
 ## Services
 
@@ -207,6 +234,7 @@ game.json `initialScene` is the first scene. `game.sceneManager.loadScene('name'
 | `appLoaderLibrary` | the loader that starts it (`SimpleLoader`, `GameLoader`) |
 | `initialScene` | first scene |
 | `tickRate` | ticks per second |
+| `pauseWhenHidden` | stop the game while the tab is hidden, see [Time](#time) |
 | `maxEntities` | entity id limit |
 | `entityIdReuse` | reuse destroyed ids, see [Entities](#entities) |
 | `loadingScreen` | title, steps and labels for the loading screen (`GameLoader`) |

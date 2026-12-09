@@ -233,10 +233,11 @@ export default class HeadlessEngine extends BaseEngine {
             if (!this.paused) {
                 // Manual sync update - bypass async game.update()
                 game.tickCount++;
-                game.currentTime = Math.round(game.tickCount * this.tickRate * 100) / 100;
+                game.currentTime = game.constructor.clockAt(game.tickCount, this.tickRate);
                 game.state.now = game.currentTime;
                 game.state.deltaTime = this.tickRate;
                 game.deltaTime = this.tickRate;
+                if (game.time) { game.time.now = game.currentTime; game.time.dt = this.tickRate; game.time.tick = game.tickCount; }
 
                 for (const system of game.systems) {
                     if (!system.enabled || !system.update) continue;

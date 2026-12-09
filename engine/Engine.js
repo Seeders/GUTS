@@ -40,6 +40,7 @@ class Engine extends BaseEngine {
             if (this.gameInstance && this.gameInstance.FIXED_DELTA_TIME !== undefined) {
                 this.gameInstance.FIXED_DELTA_TIME = this.tickRate;
             }
+            if (this.gameInstance?.time) this.gameInstance.time.dt = this.tickRate;
         }
 
         this.start();
@@ -82,38 +83,59 @@ class Engine extends BaseEngine {
     }
     async gameLoop() {
         if (!this.running) return;
+        // One pass at a time, one frame booked at a time: a pass still awaiting its tick when the
+        // tab is hidden and shown again used to book a second requestAnimationFrame chain (every
+        // frame then drew twice).
+        this.animationFrameId = null;
+        if (this._inLoop) return;
+        this._inLoop = true;
+        try { await this._loopPass(); } finally { this._inLoop = false; }
+        if (this.useRAF && this.running) this._bookFrame();
+    }
+
+    _bookFrame() {
+        if (!this.animationFrameId) this.animationFrameId = requestAnimationFrame(() => this.gameLoop());
+    }
+
+    async _loopPass() {
 
         const now = this.getCurrentTime();
         const deltaTime = (now - this.lastTick) / 1000;
         this.lastTick = now;
+        const game = this.gameInstance;
 
-        // Always accumulate time for fixed timestep
-        this.accumulator += deltaTime;
-
-        // Process ticks at fixed rate, limit per frame to catch up gradually
-        // This prevents lag spikes while maintaining sync
-        // Battle fast-forward: game.state.battleSpeed multiplies how many fixed
-        // ticks are consumed per real second (sim dt stays fixed — deterministic).
-        const speed = this.gameInstance?.state?.battleSpeed || 1;
-        const tickInterval = this.tickRate / speed;
-        const maxTicksPerFrame = 3 * speed;
-        // A stall (a long first frame, a GPU upload) is not paid back: at 3 ticks a frame, each one
-        // rendering, seconds owed would mean minutes of triple work. Small slips still catch up.
-        if (this.accumulator > Engine.MAX_DEBT) this.accumulator = tickInterval;
+        // Ticks per real second, as a multiple of the tick rate: game.time.scale (0.5 slow motion,
+        // 2 fast-forward, 0 frozen), times the older game.state.battleSpeed. The sim step stays
+        // tickRate, so a faster or slower game is still deterministic.
+        const speed = (game?.time?.scale ?? 1) * (game?.state?.battleSpeed || 1);
         let ticksProcessed = 0;
+        let tickInterval = this.tickRate;
 
-        // only the frame's last tick is drawn (BaseECSGame: drawThisTick)
-        const ticks = Math.min(maxTicksPerFrame, Math.floor(this.accumulator / tickInterval));
-        while (this.accumulator >= tickInterval && ticksProcessed < maxTicksPerFrame) {
-            if (this.gameInstance) this.gameInstance.drawThisTick = ticksProcessed >= ticks - 1;
-            await this.tick();
-            this.accumulator -= tickInterval;
-            ticksProcessed++;
+        if (speed > 0) {
+            // Always accumulate time for fixed timestep
+            this.accumulator += deltaTime;
+            tickInterval = this.tickRate / speed;
+            const maxTicksPerFrame = Math.max(1, Math.ceil(3 * speed));
+            // A stall (a long first frame, a GPU upload) is not paid back: at 3 ticks a frame, each one
+            // rendering, seconds owed would mean minutes of triple work. Small slips still catch up.
+            if (this.accumulator > Math.max(Engine.MAX_DEBT, 2 * tickInterval)) this.accumulator = tickInterval;
+
+            // only the frame's last tick is drawn (BaseECSGame: drawThisTick)
+            const ticks = Math.min(maxTicksPerFrame, Math.floor(this.accumulator / tickInterval));
+            while (this.accumulator >= tickInterval && ticksProcessed < maxTicksPerFrame) {
+                if (game) game.drawThisTick = ticksProcessed >= ticks - 1;
+                await this.tick();
+                this.accumulator -= tickInterval;
+                ticksProcessed++;
+            }
+        } else {
+            this.accumulator = 0;
         }
 
-        // Schedule next frame using requestAnimationFrame when tab is active
-        if (this.useRAF) {
-            this.animationFrameId = requestAnimationFrame(() => this.gameLoop());
+        // Every displayed frame, ticks or not: systems' onFrame(frameDt, alpha) (BaseECSGame.runFrame)
+        if (game?.runFrame && this.useRAF) {
+            const alpha = speed > 0 ? Math.min(1, Math.max(0, this.accumulator / tickInterval)) : 1;
+            game.runFrame(Math.min(deltaTime, 0.1), alpha);
         }
     }
 
@@ -133,7 +155,13 @@ class Engine extends BaseEngine {
                 cancelAnimationFrame(this.animationFrameId);
                 this.animationFrameId = null;
             }
-            // Use setInterval to keep running in background
+            // game.json "pauseWhenHidden": true stops the game while the tab is hidden (a
+            // single-player game: no battery spent on a game nobody sees). Otherwise it keeps
+            // running in the background on a timer (online games must keep up with the server).
+            if (this.collections?.configs?.game?.pauseWhenHidden) {
+                if (this.gameInstance?.triggerEvent) this.gameInstance.triggerEvent('onTabHidden');
+                return;
+            }
             this.intervalId = setInterval(() => this.gameLoop(), 16);
         } else {
             // Tab is visible - switch to requestAnimationFrame
@@ -142,11 +170,13 @@ class Engine extends BaseEngine {
                 clearInterval(this.intervalId);
                 this.intervalId = null;
             }
+            // Back from a pause while hidden: time spent away is not owed
+            if (this.collections?.configs?.game?.pauseWhenHidden) this.resetAccumulator();
             // Notify game that tab became visible (for catchup handling)
             if (this.gameInstance?.triggerEvent) {
                 this.gameInstance.triggerEvent('onTabVisible');
             }
-            this.animationFrameId = requestAnimationFrame(() => this.gameLoop());
+            this._bookFrame();
         }
     }
 
@@ -167,7 +197,7 @@ class Engine extends BaseEngine {
         document.addEventListener('visibilitychange', this.visibilityHandler);
 
         // Start with requestAnimationFrame
-        this.animationFrameId = requestAnimationFrame(() => this.gameLoop());
+        this._bookFrame();
         requestAnimationFrame(() => {
             this.hideLoadingScreen();
         });
