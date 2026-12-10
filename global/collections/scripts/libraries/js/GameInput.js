@@ -251,7 +251,13 @@ class GameInput {
             },
             mousemove: e => {
                 this.pointer.x = e.clientX; this.pointer.y = e.clientY;
-                const dx = e.movementX || 0, dy = e.movementY || 0;
+                let dx = e.movementX || 0, dy = e.movementY || 0;
+                // Remote desktop, some touchpads and a Chrome pointer-lock bug report a cursor warp as one huge
+                // jump (hundreds of px, often the wrong way). A real flick builds up over several events, so drop
+                // any single move far bigger than the recent average.
+                const m = Math.max(Math.abs(dx), Math.abs(dy)), avg = this._moveAvg || 0;
+                if (m > 120 && m > avg * 6 + 40) { dx = 0; dy = 0; this._moveAvg = avg * 0.5; }
+                else this._moveAvg = avg * 0.8 + m * 0.2;
                 this._acc.dx += dx; this._acc.dy += dy;
                 this._look.dx += dx; this._look.dy += dy;
             },
