@@ -36,7 +36,8 @@ Usage:
   guts build [options]          Build the project in the current directory
   guts fork-diff [projects...]  Show project files that shadow engine files and how they differ
                                 (--out report.md, --engine <dir>; see build/fork-diff.js)
-  guts help                     Show this help
+  guts steam <init|build|run|upload>   Windows desktop build for Steam (guts steam help; see build/steam.js)
+  guts help                    Show this help
 
 New options:
   --template <name>        game (default): an ECS game with a Three.js view
@@ -61,7 +62,7 @@ function flagValue(flag) {
     return i !== -1 ? argv[i + 1] : undefined;
 }
 
-const commands = { new: runNew, dev: runDev, build: runBuild, 'fork-diff': runForkDiff };
+const commands = { new: runNew, dev: runDev, build: runBuild, 'fork-diff': runForkDiff, steam: runSteam };
 
 if (!command || command === 'help' || command === '--help' || command === '-h') {
     usage();
@@ -78,6 +79,13 @@ commands[command]();
 
 function runForkDiff() {
     const child = spawn(process.execPath, [path.join(GUTS_ROOT, 'build', 'fork-diff.js'), ...argv.slice(1)], { stdio: 'inherit' });
+    child.on('exit', code => process.exit(code ?? 1));
+}
+
+// --- steam ---------------------------------------------------------------
+
+function runSteam() {
+    const child = spawn(process.execPath, [path.join(GUTS_ROOT, 'build', 'steam.js'), ...argv.slice(1)], { stdio: 'inherit' });
     child.on('exit', code => process.exit(code ?? 1));
 }
 

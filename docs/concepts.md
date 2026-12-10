@@ -365,6 +365,34 @@ the engine's, which helps keep copies from drifting.
 
 `guts build --target client` builds one. `--production` minifies.
 
+### Desktop builds for Steam
+
+`guts steam` wraps the client build in a Windows desktop app (Electron, with
+[steamworks.js](https://github.com/ceifa/steamworks.js) for Steam) and uploads it with SteamPipe:
+
+```
+npx guts steam init        # desktop/ in the game: steam.json, package.json, .gitignore; installs Electron
+npx guts steam run         # the game in the desktop shell (Steam's test app 480 until steam.json has an appId)
+npx guts steam build       # the last commit, packaged: desktop/out/<exeName>-win32-x64/
+npx guts steam upload      # that folder to Steam (steamcmd from the Steamworks SDK)
+```
+
+`desktop/steam.json` names the game (`productName`, `exeName`, `version`, `company`), its Steam ids
+(`appId`, `depotId`), the window, the files the page loads, a `fonts` folder that replaces Google Fonts
+(an offline game can't fetch them), and the Steam account `steamcmd` logs in as. Add `desktop/icon.png`
+and `desktop/icon.ico`. The shell itself (`GUTS/desktop/main.js`, `preload.js`) is copied in on every
+build, so every game gets fixes to it. `guts steam help` lists the options (`--working`, `--shot`, `--branch`).
+
+In the game, list the `GameSteam` library for `game.steam`: achievements (`unlock`), int stats, Steam Cloud
+files, rich presence, and pages in the overlay. In a browser or with Steam closed it does nothing, so the
+same code ships to the web, itch and Steam. `game.steam.desktop` says the game is in the desktop app (show a
+Quit button that calls `game.steam.quit()`).
+
+`upload` needs the Steamworks SDK: `STEAMWORKS_SDK=<sdk folder>`, or a `steamworks_sdk_*.zip` in Downloads
+(unpacked once into `%LOCALAPPDATA%/GUTS`). The first upload asks for the account's password and Steam Guard
+code in `steamcmd`; after that it remembers the login. `--branch beta` sets the build live on a beta branch;
+the default branch is set live on the partner site.
+
 ## Multiplayer and determinism
 
 GUTS games can run the simulation on a server (`ServerECSGame`) with clients mirroring it,

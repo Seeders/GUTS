@@ -1062,6 +1062,11 @@ class BaseECSGame {
             this.play = new GUTS.GamePlay(this);
             window.GUTS_PLAY = this.play;
         }
+        // game.steam (GameSteam): achievements, stats, Steam Cloud and rich presence in the desktop build;
+        // does nothing in a browser (see GameSteam)
+        if (!this.isServer && !this.steam && typeof GUTS !== 'undefined' && GUTS.GameSteam && typeof window !== 'undefined') {
+            this.steam = new GUTS.GameSteam(this);
+        }
         if(!this.isServer){
             document.addEventListener('keydown', (e) => {
                 this.triggerEvent('onKeyDown', e.key);
