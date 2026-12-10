@@ -1056,6 +1056,12 @@ class BaseECSGame {
         if (!this.isServer && !this.input && typeof GUTS !== 'undefined' && GUTS.GameInput && typeof window !== 'undefined') {
             this.input = new GUTS.GameInput(this.getCollections?.()?.configs?.game?.input || {});
         }
+        // window.GUTS_PLAY (GamePlay): a game that lists the GamePlay library can be frozen and played in exact
+        // slices of ticks by a test script (see GamePlay)
+        if (!this.isServer && typeof GUTS !== 'undefined' && GUTS.GamePlay && typeof window !== 'undefined') {
+            this.play = new GUTS.GamePlay(this);
+            window.GUTS_PLAY = this.play;
+        }
         if(!this.isServer){
             document.addEventListener('keydown', (e) => {
                 this.triggerEvent('onKeyDown', e.key);

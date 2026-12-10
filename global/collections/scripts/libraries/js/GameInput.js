@@ -142,12 +142,14 @@ class GameInput {
     /**
      * Replace the devices with a harness's inputs until inject(null):
      *   { down: ['KeyW', ...] or { KeyW: true }, actions: { jump: true }, axes: { steer: -1 },
-     *     pointer: { dx, dy, wheel }, look: { dx, dy } }
-     * Codes held in one inject and not the next read released, as from a real device.
+     *     pointer: { dx, dy, wheel }, look: { dx, dy }, pad: { LX, LY, RX, RY, LT, RT } }
+     * Codes held in one inject and not the next read released, as from a real device. While injecting,
+     * pointer.locked reads true (a harness plays as a mouse locked to the game) unless pointer.locked is false.
      */
     inject(state) {
         this._injected = state || null;
         if (!state) { this._held.clear(); this._virtual.clear(); }
+        this.pointer.locked = state ? state.pointer?.locked !== false : typeof document !== 'undefined' && !!document.pointerLockElement;
     }
 
     // ---- engine side ----------------------------------------------------------------------------------
@@ -167,6 +169,9 @@ class GameInput {
             for (const c of prev) if (!now.has(c)) released.add(c);
             const p = inj.pointer || {};
             this.pointer.dx = p.dx || 0; this.pointer.dy = p.dy || 0; this.pointer.wheel = p.wheel || 0;
+            const pad = this.pad, ip = inj.pad;
+            pad.connected = !!ip;
+            for (const k of ['LX', 'LY', 'RX', 'RY', 'LT', 'RT']) pad[k] = ip?.[k] || 0;
             this._edgeDown.clear(); this._edgeUp.clear();
             this._acc.dx = this._acc.dy = this._acc.wheel = 0;
         } else {

@@ -1,5 +1,6 @@
 class Engine extends BaseEngine {
     static MAX_DEBT = 0.25;     // seconds of owed ticks past which the loop drops them (gameLoop)
+    static STEP_BUDGET_MS = 12; // a test harness's fast steps: ticks run per display frame until this is spent (stepTicks)
 
     constructor(target) {
         super();
@@ -104,6 +105,9 @@ class Engine extends BaseEngine {
         this.lastTick = now;
         const game = this.gameInstance;
 
+        // A test harness's steps (stepTicks: the GamePlay library) run instead of the clock
+        if (this._step) return this._runStep(deltaTime);
+
         // Ticks per real second, as a multiple of the tick rate: game.time.scale (0.5 slow motion,
         // 2 fast-forward, 0 frozen), times the older game.state.battleSpeed. The sim step stays
         // tickRate, so a faster or slower game is still deterministic.
@@ -136,6 +140,44 @@ class Engine extends BaseEngine {
         if (game?.runFrame && this.useRAF) {
             const alpha = speed > 0 ? Math.min(1, Math.max(0, this.accumulator / tickInterval)) : 1;
             game.runFrame(Math.min(deltaTime, 0.1), alpha);
+        }
+    }
+
+    /**
+     * Run exactly n ticks for a test harness (the GamePlay library, window.GUTS_PLAY), whatever the clock says,
+     * then resolve. Each tick is followed by one frame (runFrame with frameDt = the tick, alpha 1), so what
+     * systems do in onFrame happens once a tick too and a run is the same at any speed. As many ticks a
+     * display frame as fit in STEP_BUDGET_MS (fast: game seconds in a fraction of one), or with
+     * { realtime: true } one per tick of real time. beforeTick(i) runs before tick i (0..n-1), afterTick(i)
+     * after it and its frame.
+     */
+    stepTicks(n, { realtime = false, beforeTick = null, afterTick = null } = {}) {
+        if (this._step) return Promise.reject(new Error('[Engine] stepTicks: a step is already running'));
+        n = Math.max(0, Math.floor(n));
+        if (!n) return Promise.resolve(0);
+        return new Promise(resolve => { this._step = { n, i: 0, realtime, beforeTick, afterTick, resolve, acc: 0 }; });
+    }
+
+    async _runStep(deltaTime) {
+        const s = this._step, game = this.gameInstance, t0 = performance.now();
+        if (s.realtime) s.acc = Math.min(s.acc + deltaTime, 3 * this.tickRate);
+        while (s.i < s.n) {
+            if (s.realtime) { if (s.acc < this.tickRate) break; s.acc -= this.tickRate; }
+            else if (s.i > 0 && performance.now() - t0 > Engine.STEP_BUDGET_MS) break;
+            if (s.beforeTick) s.beforeTick(s.i);
+            try {
+                if (game) game.drawThisTick = true;
+                await this.tick();
+                if (game?.runFrame) game.runFrame(this.tickRate, 1);
+            } finally {
+                if (s.afterTick) s.afterTick(s.i);
+            }
+            s.i++;
+        }
+        if (s.i >= s.n) {
+            this._step = null;
+            this.accumulator = 0;
+            s.resolve(s.n);
         }
     }
 

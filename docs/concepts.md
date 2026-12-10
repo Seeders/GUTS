@@ -220,6 +220,31 @@ helpers: `input.pointer` (`x`, `y`, `dx`, `dy`, `wheel` per tick, `locked`), `in
 `input.bind(actions, axes)` to rebind at runtime. `input.inject({ down, actions, axes, pointer, look })`
 replaces the devices with a test harness's inputs until `inject(null)`.
 
+### Test harness
+
+List the `GamePlay` library in game.json and the page gets `window.GUTS_PLAY` (also `game.play`): a
+script, or an agent driving the browser, freezes the game and plays it in exact slices of ticks.
+
+```js
+GUTS_PLAY.freeze()                                         // clock stopped, frames still drawn
+await GUTS_PLAY.step(1500, { down: ['KeyW'] })            // exactly 90 ticks at 60 Hz with W held
+await GUTS_PLAY.step(16, { down: ['KeyW', 'Digit2'] })    // one more tick, 2 tapped, W still held
+await GUTS_PLAY.step(500, { look: { dx: 200 } })          // mouse look, 200 px over the slice
+GUTS_PLAY.state()                                          // { tick, now, ...each system's playState() }
+GUTS_PLAY.unfreeze()                                       // real time, real devices
+```
+
+A step runs as many ticks per display frame as fit in 12 ms (seconds of game in a fraction of one), or
+at real pace with `step(ms, inputs, { realtime: true })`. Each tick is followed by one frame, so `onFrame`
+runs once a tick and a slice comes out the same at any speed. Inputs are `GameInput.inject` states
+(`down`, `actions`, `axes`, `pointer`, `look`, `pad`); `pointer` and `look` are totals for the slice.
+A game without `GameInput` still freezes and steps, and its `down` codes are sent as keydown/keyup
+events on window. Systems add to the readout with `playState()` returning an object to merge.
+`GUTS_PLAY.seed(n)` makes `Math.random` seeded inside stepped ticks until `unseed()` (frames drawn while
+frozen keep the real one), and `GUTS_PLAY.seeded(fn)` runs `fn` with it, for a click that starts a
+level: then a run with the same start, inputs and seed repeats exactly. For the same start, load the
+page with `?gutsplay`: the game is frozen from its first tick.
+
 ## Services
 
 Systems don't import each other. A system **provides** named functions:
