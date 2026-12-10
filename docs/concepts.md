@@ -168,6 +168,14 @@ slow motion and test harnesses that step ticks also hold for your code:
 (systems get `onTabHidden`, then `onTabVisible`); without it the game keeps running on a timer,
 as an online game must.
 
+`game.json` `"drawEachFrame": true` (ECS games drawn by `WorldSystem`/`RenderSystem`) draws the
+scene once per displayed frame instead of once per tick: every system's `drawFrame()` runs after
+that frame's `onFrame` hooks, and `RenderSystem` draws each entity that moved on the last tick
+`alpha` of the way from its previous spot (a jump over 200 units is drawn at once). On a 144 Hz
+screen a 60 Hz game then moves at 144. Bodies are drawn up to one tick behind the sim; a camera
+following one should blend the same way in its own `onFrame`, and screen labels pinned to a body can
+ask `game.renderSystem.drawnPosition(entityId)` (null when it isn't sliding: use its transform).
+
 ### Input
 
 List the `GameInput` library in game.json and `game.input` holds one snapshot of keyboard, mouse,
@@ -279,6 +287,7 @@ game.json `initialScene` is the first scene. `game.sceneManager.loadScene('name'
 | `initialScene` | first scene |
 | `tickRate` | ticks per second |
 | `pauseWhenHidden` | stop the game while the tab is hidden, see [Time](#time) |
+| `drawEachFrame` | draw once per displayed frame with entities blended between ticks, see [Time](#time) |
 | `input` | key, button and axis bindings for `game.input` (GameInput library), see [Input](#input) |
 | `maxEntities` | entity id limit |
 | `entityIdReuse` | reuse destroyed ids, see [Entities](#entities) |

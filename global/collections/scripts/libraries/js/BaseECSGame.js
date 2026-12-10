@@ -1179,6 +1179,8 @@ class BaseECSGame {
     async loadGameScripts(config, options = {}) {
         this.collections = this.getCollections();
         this.gameConfig = config ? config : (this.isServer ? this.collections.configs.server : this.collections.configs.game);
+        // (client) draw once per displayed frame, not once per tick: see runFrame
+        this.drawEachFrame = !this.isServer && !!this.gameConfig?.drawEachFrame;
 
         // Register game.state as the singleton gameState component (ECS-owned).
         this._ensureGameStateEntity();
@@ -1437,7 +1439,8 @@ class BaseECSGame {
                 }
                 // (client) the picture, once, after every system has moved: drawFrame (WorldSystem's scene). Not on a
                 // tick the engine is catching up with (drawThisTick false): only the frame's last tick is seen.
-                if (!this.isServer && this.drawThisTick !== false) {
+                // With configs.game.drawEachFrame the picture is drawn by runFrame instead, once per displayed frame.
+                if (!this.isServer && !this.drawEachFrame && this.drawThisTick !== false) {
                     for (const system of this.systems) {
                         if (!system.enabled || !system.drawFrame) continue;
                         const _s0 = _times ? performance.now() : 0;
@@ -1492,6 +1495,14 @@ class BaseECSGame {
         for (let i = 0; i < this.systems.length; i++) {
             const system = this.systems[i];
             if (system.enabled && typeof system.onFrame === 'function') system.onFrame(frameDt, alpha);
+        }
+        // configs.game.drawEachFrame: the drawFrame hooks (WorldSystem's scene) run here, once per displayed
+        // frame after every onFrame (RenderSystem's blended meshes, a camera placed for this frame), not per tick
+        if (this.drawEachFrame) {
+            for (let i = 0; i < this.systems.length; i++) {
+                const system = this.systems[i];
+                if (system.enabled && typeof system.drawFrame === 'function') system.drawFrame();
+            }
         }
     }
 

@@ -81,7 +81,16 @@ class RenderSystem extends GUTS.BaseSystem {
 
         // Reusable array for cleanup to avoid per-frame allocations
         this._toRemove = [];
+
+        // configs.game.drawEachFrame: entities that moved on the last tick, drawn each frame between where
+        // they were and where they are (onFrame). entityId -> { px, py, pz, pa, x, y, z, a, tick }
+        this._smooth = new Map();
+        this._frameData = { position: { x: 0, y: 0, z: 0 }, rotation: 0, transform: null, velocity: null };
+        this._drawnPos = { x: 0, y: 0, z: 0 };
     }
+
+    /** A jump further than this in one tick (a teleport, a respawn) is drawn at once, not slid across. */
+    static SMOOTH_SNAP = 200;
 
     init() {
     }
@@ -484,6 +493,8 @@ class RenderSystem extends GUTS.BaseSystem {
                         continue;
                     }
 
+                    if (this.game.drawEachFrame) this.notePrev(entityId, cached);
+
                     // Update cache
                     cached.x = pos.x;
                     cached.y = pos.y;
@@ -496,6 +507,9 @@ class RenderSystem extends GUTS.BaseSystem {
                     cached.spriteCameraAngle = spriteCameraAngle;
                     cached.opacity = opacity;
                 }
+
+                // drawn each frame: slid from where it was drawn last tick (onFrame)
+                if (this.game.drawEachFrame && cached) this.noteMove(entityId, pos, angle);
 
                 // Update existing entity (reuse object to avoid allocation)
                 this._updateData.position.x = pos.x;
@@ -577,6 +591,61 @@ class RenderSystem extends GUTS.BaseSystem {
         return updated;
     }
 
+    // ============ DRAWN EACH FRAME (configs.game.drawEachFrame) ============
+
+    /** Where a moving entity was drawn before this tick moved it (its cache, before the cache takes the new spot). */
+    notePrev(entityId, cached) {
+        let s = this._smooth.get(entityId);
+        if (!s) { s = { px: 0, py: 0, pz: 0, pa: 0, x: 0, y: 0, z: 0, a: 0, tick: -1 }; this._smooth.set(entityId, s); }
+        s.px = cached.x; s.py = cached.y; s.pz = cached.z; s.pa = cached.angle;
+    }
+
+    noteMove(entityId, pos, angle) {
+        const s = this._smooth.get(entityId);
+        if (!s) return;
+        s.x = pos.x; s.y = pos.y; s.z = pos.z; s.a = angle;
+        s.tick = this.game.time.tick;
+        const dx = s.x - s.px, dy = s.y - s.py, dz = s.z - s.pz, snap = RenderSystem.SMOOTH_SNAP;
+        if (dx * dx + dy * dy + dz * dz > snap * snap) { s.px = s.x; s.py = s.y; s.pz = s.z; s.pa = s.a; }
+    }
+
+    /**
+     * Once a displayed frame: each entity that moved on the last tick drawn alpha of the way from where it was
+     * to where it is (one tick behind the sim, as smooth as the display); one that has stopped, put where it is.
+     */
+    onFrame(frameDt, alpha) {
+        if (!this.game.drawEachFrame || !this.entityRenderer || this._smooth.size === 0) return;
+        const tick = this.game.time.tick, d = this._frameData, TAU = Math.PI * 2;
+        let any = false;
+        for (const [entityId, s] of this._smooth) {
+            const done = s.tick !== tick;
+            const k = done ? 1 : alpha;
+            d.position.x = s.px + (s.x - s.px) * k;
+            d.position.y = s.py + (s.y - s.py) * k;
+            d.position.z = s.pz + (s.z - s.pz) * k;
+            let da = (s.a - s.pa) % TAU;
+            if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
+            d.rotation = s.pa + da * k;
+            d.transform = this.game.getComponent(entityId, 'transform');
+            d.velocity = this.game.getComponent(entityId, 'velocity');
+            if (this.entityRenderer.updateEntityTransform(entityId, d)) any = true;
+            if (done) this._smooth.delete(entityId);
+        }
+        if (any) this.entityRenderer.finalizeUpdates();
+    }
+
+    /**
+     * Where an entity is drawn this frame (drawEachFrame: between its last two ticks), or null if it isn't
+     * sliding (then it's drawn at its transform). For what is pinned to a body on screen: a name over a head.
+     */
+    drawnPosition(entityId) {
+        const s = this._smooth.get(entityId);
+        if (!s || s.tick !== this.game.time.tick) return null;
+        const k = this.game.time.alpha, o = this._drawnPos;
+        o.x = s.px + (s.x - s.px) * k; o.y = s.py + (s.y - s.py) * k; o.z = s.pz + (s.z - s.pz) * k;
+        return o;
+    }
+
     updateAnimations() {
         const deltaTime = this.game.state?.deltaTime;
         if (!deltaTime) return;
@@ -617,6 +686,7 @@ class RenderSystem extends GUTS.BaseSystem {
 
     removeEntity(entityId) {
         this._staticEntities.delete(entityId);
+        this._smooth.delete(entityId);
         const removed = this.entityRenderer.removeEntity(entityId);
         if (removed) {
             this.spawnedEntities.delete(entityId);
