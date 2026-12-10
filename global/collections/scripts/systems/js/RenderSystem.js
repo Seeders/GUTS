@@ -635,14 +635,20 @@ class RenderSystem extends GUTS.BaseSystem {
     }
 
     /**
-     * Where an entity is drawn this frame (drawEachFrame: between its last two ticks), or null if it isn't
-     * sliding (then it's drawn at its transform). For what is pinned to a body on screen: a name over a head.
+     * Where an entity is drawn this frame: with drawEachFrame, between its last two ticks while it slides, else
+     * where this system last put it (its transform as of this system's update); null if it isn't drawn. For what
+     * must stay on a body on screen: a name over a head, a camera behind a hero. (One object, reused: copy it.)
      */
     drawnPosition(entityId) {
-        const s = this._smooth.get(entityId);
-        if (!s || s.tick !== this.game.time.tick) return null;
-        const k = this.game.time.alpha, o = this._drawnPos;
-        o.x = s.px + (s.x - s.px) * k; o.y = s.py + (s.y - s.py) * k; o.z = s.pz + (s.z - s.pz) * k;
+        const s = this._smooth.get(entityId), o = this._drawnPos;
+        if (s && s.tick === this.game.time.tick) {
+            const k = this.game.time.alpha;
+            o.x = s.px + (s.x - s.px) * k; o.y = s.py + (s.y - s.py) * k; o.z = s.pz + (s.z - s.pz) * k;
+            return o;
+        }
+        const c = this.spawnedEntities.has(entityId) && this._entityPositionCache.get(entityId);
+        if (!c) return null;
+        o.x = c.x; o.y = c.y; o.z = c.z;
         return o;
     }
 

@@ -174,7 +174,7 @@ that frame's `onFrame` hooks, and `RenderSystem` draws each entity that moved on
 `alpha` of the way from its previous spot (a jump over 200 units is drawn at once). On a 144 Hz
 screen a 60 Hz game then moves at 144. Bodies are drawn up to one tick behind the sim; a camera
 following one should blend the same way in its own `onFrame`, and screen labels pinned to a body can
-ask `game.renderSystem.drawnPosition(entityId)` (null when it isn't sliding: use its transform).
+ask `game.renderSystem.drawnPosition(entityId)` (where it is drawn this frame; null if it isn't drawn).
 
 ### Input
 
