@@ -4,7 +4,7 @@
  *
  *   guts steam init                 make desktop/ in the game: steam.json, package.json, .gitignore; npm install
  *   guts steam build                web build of the LAST COMMIT + shell, packaged -> desktop/out/<exeName>-win32-x64/
- *   guts steam build --web-only     only desktop/web/ (what `run` needs)
+ *   guts steam build --web-only     only desktop/web/ (what `run` needs); --working as for run
  *   guts steam run                  web-only build, then the game in Electron (app id: steam.json, or 480 if none)
  *       --working                   use the working folder instead of the last commit (builds dist/ in place)
  *       --shot <png>                smoke test: print what Steam says, save a screenshot after --wait ms, quit
@@ -278,4 +278,4 @@ ${branch ? `\t"SetLive" "${vdf(branch)}"\n` : ''}\t"Depots"
 }
 
 // last: everything above is defined by now
-({ init, build: () => build({ webOnly: flag('--web-only') }), run: runGame, upload }[sub] || usage)();
+({ init, build: () => build({ webOnly: flag('--web-only'), working: flag('--working') }), run: runGame, upload }[sub] || usage)();
