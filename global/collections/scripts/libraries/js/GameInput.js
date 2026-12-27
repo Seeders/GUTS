@@ -210,7 +210,7 @@ class GameInput {
         this._prevPad.clear();
         if (!gp) { pad.LX = pad.LY = pad.RX = pad.RY = pad.LT = pad.RT = 0; return; }
         const dz = this.deadZone;
-        const stick = (x, y) => { const m = Math.hypot(x, y); if (m < dz) return [0, 0]; const k = Math.min(1, (m - dz) / (1 - dz)) / m; return [x * k, y * k]; };
+        const stick = (x, y) => { const m = Math.hypot(x, y); if (m === 0 || m < dz) return [0, 0]; const k = Math.min(1, (m - dz) / (1 - dz)) / m; return [x * k, y * k]; };
         [pad.LX, pad.LY] = stick(gp.axes[0] || 0, gp.axes[1] || 0);
         [pad.RX, pad.RY] = stick(gp.axes[2] || 0, gp.axes[3] || 0);
         pad.LT = gp.buttons[6]?.value || 0;
